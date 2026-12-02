@@ -620,8 +620,31 @@ class TestUnraid:
         result, _ = unraid_run(unraid_data(notifications={"alerts": [], "warnings": warnings, "notices": notices}))
         assert [key.split("|")[0] for _, _, key in texts(result)] == [
             "notice:Warnings have been found with your server.(RattRaid)",
-            "notice:Warning [RATTRAID] - Disk 3 is hot (46 C)",
-            "notice:Warning [RATTRAID] - reallocated sector ct is 8",
+            "notice:Unraid Disk 3 temperature",
+            "notice:Unraid Disk 4 SMART health [5]",
+        ]
+
+    def test_a_warning_repeated_as_its_value_changes_is_one_problem(self):
+        # disk8 on the live server: a notification per new count, every one left unread
+        def note(title, subject, at, description="WDC_WD80EFAX (sdm)"):
+            return {"title": title, "subject": subject, "description": description, "timestamp": f"2026-12-02T{at}:00.000Z"}
+
+        warnings = [
+            note("Unraid Disk 8 SMART health [5]", "Warning [RATTRAID] - reallocated sector ct is 55", "12:34"),
+            note("Unraid Disk 8 SMART health [5]", "Warning [RATTRAID] - reallocated sector ct is 56", "12:44"),
+            note("Unraid Disk 8 SMART health [5]", "Warning [RATTRAID] - reallocated sector ct is 1", "10:18"),
+            # another attribute, another disk and another kind of warning stay their own
+            note("Unraid Disk 8 SMART health [197]", "Warning [RATTRAID] - current pending sector is 2", "12:00"),
+            note("Unraid Disk 3 SMART health [5]", "Warning [RATTRAID] - reallocated sector ct is 4", "12:00", "ST8000 (sdc)"),
+            note("Unraid Disk 3 temperature", "Warning [RATTRAID] - Disk 3 is hot (46 C)", "11:00", "ST8000 (sdc)"),
+        ]
+        alerts = [note("Unraid Disk 3 temperature", "Alert [RATTRAID] - Disk 3 overheated (56 C)", "11:30", "ST8000 (sdc)")]
+        result, _ = unraid_run(unraid_data(notifications={"alerts": alerts, "warnings": warnings, "notices": []}))
+        assert texts(result) == [
+            ("bad", "Notification: Alert [RATTRAID] - Disk 3 overheated (56 C): ST8000 (sdc)", "notice:Unraid Disk 3 temperature"),
+            ("warn", "Notification: Warning [RATTRAID] - reallocated sector ct is 56: WDC_WD80EFAX (sdm)", "notice:Unraid Disk 8 SMART health [5]"),
+            ("warn", "Notification: Warning [RATTRAID] - current pending sector is 2: WDC_WD80EFAX (sdm)", "notice:Unraid Disk 8 SMART health [197]"),
+            ("warn", "Notification: Warning [RATTRAID] - reallocated sector ct is 4: ST8000 (sdc)", "notice:Unraid Disk 3 SMART health [5]"),
         ]
 
     @pytest.mark.parametrize("title, cleared_by", [

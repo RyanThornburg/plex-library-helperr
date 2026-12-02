@@ -762,8 +762,9 @@ def bazarr_status(bazarr: BazarrConfig | None) -> ServiceStatus:
 
 UNRAID_DISK = "name status type rotational temp numErrors fsSize fsFree warning critical"
 UNRAID_NOTIFICATION = "title subject description timestamp"
-# unread warnings and alerts read, of each
-UNRAID_NOTIFICATIONS = 20
+# unread warnings and alerts read, of each (newest first). A failing disk sends one per new
+# count, and 20 of those pushed every other warning out
+UNRAID_NOTIFICATIONS = 100
 # unread normal notices read (newest first), for the all-clears among them
 UNRAID_NOTICES = 100
 # everything the card shows, in one request. A field the key can't read (or docker while
@@ -1051,6 +1052,10 @@ def unraid_notifications(
         status.problem("warn", f"Unraid's notifications can't be read: {error_text(errors, 'notifications')}", "notifications")
         return
     notices = [n for n in notes.get("notices") or [] if isinstance(n, dict)]
+    # unraid's monitor warns again each time a value changes ("reallocated sector ct is 35",
+    # then 36...; "Disk 3 is hot (46 C)", then 47), all unread: one problem per event, its
+    # newest notification, under a key without the value
+    found: dict[str, tuple[datetime | None, str, str]] = {}
     for level, kind in (("bad", "alerts"), ("warn", "warnings")):
         for note in notes.get(kind) or []:
             subject = str(note.get("subject") or "").strip()
@@ -1060,8 +1065,16 @@ def unraid_notifications(
                 continue
             description = str(note.get("description") or "").strip()
             text = f"{subject}: {description}" if subject and description and description != subject else subject or description
-            # from plugins too: a url in one might hold a key that isn't ours
-            status.problem(level, url_hosts(f"Notification: {text}"), f"notice:{subject}|{description}")
+            title = str(note.get("title") or "")
+            repeats = bool(SMART_EVENT.match(title) or MONITOR_EVENT.match(title))
+            key = f"notice:{title}" if repeats else f"notice:{subject}|{description}"
+            when = _notice_time(note)
+            if (earlier := found.get(key)) and not (when and earlier[0] and when > earlier[0]):
+                continue
+            found[key] = (when, level, text)
+    for key, (_, level, text) in found.items():
+        # from plugins too: a url in one might hold a key that isn't ours
+        status.problem(level, url_hosts(f"Notification: {text}"), key)
 
 
 def unraid_answers(
