@@ -2,6 +2,16 @@
 
 What changed in each release. Versions are `MAJOR.MINOR.PATCH`: the major number goes up when upgrading needs you to do something (a new required setting, a removed feature, a change that breaks the API), the minor number for new features, the patch number for fixes.
 
+## 2.11.0 (2026-12-08)
+
+### New
+
+- Library → Growth: how big each Radarr and Sonarr root folder is over time, what each month added, and when each disk fills at the current rate. Helperr takes a snapshot of every root folder each day and keeps it. The first time it reads an arr it also works out the past from the files you have now, back to the earliest date Radarr and Sonarr know of. That estimate only counts what you still have, so the past reads a little smaller than it was, and the page marks it. "Full in" uses the library's growth at first and the disk's measured free space once there's a month of snapshots. Also `GET /api/library/growth`.
+
+### Changed
+
+- Status: a failing disk's repeated Unraid warnings ("reallocated sector ct is 35", then 36…) are one problem with the newest text, not a new incident for every count.
+
 ## 2.10.1 (2026-11-28)
 
 ### Fixed
