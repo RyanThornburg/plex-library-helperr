@@ -49,6 +49,16 @@
     <input id="min_free_gb" name="min_free_gb" type="number" min="0" value="{{ values.min_free_gb }}" class="input-days" required> GB
     <p class="hint">A Radarr/Sonarr root folder or SABnzbd download folder with less free space is a problem on Status and in its history. 0 turns it off.</p>
   </div>
+  <label for="disk_full_percent">Library disk full at</label>
+  <div>
+    <input id="disk_full_percent" name="disk_full_percent" type="number" min="0" max="100" value="{{ values.disk_full_percent }}" class="input-days" required> %
+    <p class="hint">A disk holding Radarr/Sonarr root folders this full is a warning on Status's Library disk card, with when it fills at the current rate (see <a href="/library/growth">Library → Growth</a>). It's an error once it fills within 30 days. 0 turns it off.</p>
+  </div>
+  <label for="disk_min_free_tb">or free space below</label>
+  <div>
+    <input id="disk_min_free_tb" name="disk_min_free_tb" type="number" min="0" value="{{ values.disk_min_free_tb }}" class="input-days" required> TB
+    <p class="hint">The same warning when that disk has less free space than this, whatever its percentage. Either one warns. 0 turns it off.</p>
+  </div>
 
 </form>
 {% endblock %}

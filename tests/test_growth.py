@@ -455,3 +455,76 @@ class TestPage:
         monkeypatch.setattr(client.app.state.growth, "sync_now", lambda: woken.append(1))
         response = client.post("/library/growth/sync", headers={**auth(), **ORIGIN}, follow_redirects=False)
         assert response.status_code == 303 and woken == [1]
+
+
+# ---------------------------------------------------------------------------
+# the status page's Library disk card
+# ---------------------------------------------------------------------------
+
+
+from config.models import WebDefaults  # noqa: E402
+from web.growth import Forecast, disk_problem, library_answers, library_status  # noqa: E402
+from web.health import with_webhooks  # noqa: E402
+from web.status import ServiceStatus  # noqa: E402
+
+
+def disk(free_tb, total_tb=128, days_left=700):
+    return Forecast("/data", ["Radarr"], free_tb * TB, total_tb * TB, TB / 30, "library", days_left)
+
+
+class TestLibraryCard:
+    def test_under_both_thresholds_is_fine(self):
+        assert disk_problem(disk(32.7), WebDefaults()) is None
+
+    def test_percent_full(self):
+        level, text = disk_problem(disk(12), WebDefaults(disk_full_percent=90))
+        assert level == "warn"
+        assert text == "/data is 91% full, 12.0 TB free of 128.0 TB, full in about 23 months at the current rate (the warning is at 90% full)"
+
+    def test_space_remaining(self):
+        level, text = disk_problem(disk(8, days_left=None), WebDefaults(disk_full_percent=0, disk_min_free_tb=10))
+        assert level == "warn"
+        assert text == "/data is 94% full, 8.0 TB free of 128.0 TB (the warning is under 10 TB free)"
+        assert disk_problem(disk(8), WebDefaults(disk_full_percent=0, disk_min_free_tb=0)) is None
+
+    def test_both_and_filling_within_a_month_is_an_error(self):
+        level, text = disk_problem(disk(2, days_left=20), WebDefaults(disk_full_percent=90, disk_min_free_tb=5))
+        assert level == "bad"
+        assert "full in about 20 days" in text
+        assert text.endswith("(the warning is at 90% full and the warning is under 5 TB free)")
+
+    def test_card(self):
+        today = date(2026, 12, 8)
+        r = report([row(today - timedelta(days=100), 100 * TB, estimated=True), row(today, 116 * TB, free=12 * TB)], today)
+        status = library_answers(ServiceStatus("library", "Library disk"), r, WebDefaults(), today)
+        assert status.state == "warn"
+        assert [(p.key, p.level) for p in status.problems] == [("fill:/data", "warn")]
+        assert dict(status.facts)["/data"] == "91% used, 12.0 TB free of 128.0 TB · full in about 2 months"
+        assert dict(status.facts)["Library"] == "116.0 TB in 1 movies and shows"
+
+    def test_healthy_card_folds_to_a_summary(self):
+        today = date(2026, 12, 8)
+        r = report([row(today, 90 * TB, free=33 * TB)], today)
+        status = library_answers(ServiceStatus("library", "Library disk"), r, WebDefaults(), today)
+        assert status.state == "ok" and status.problems == []
+        assert status.summary == "/data 74% used, not filling"
+
+    def test_off_before_any_snapshot_and_warns_when_they_stop(self):
+        today = date(2026, 12, 8)
+        off = library_answers(ServiceStatus("library", "Library disk"), report([], today), WebDefaults(), today)
+        assert off.state == "off"
+        r = report([row(today - timedelta(days=3), 90 * TB, free=33 * TB)], today)
+        stale = library_answers(ServiceStatus("library", "Library disk"), r, WebDefaults(), today)
+        assert [(p.key, p.level) for p in stale.problems] == [("stale", "warn")]
+
+    def test_on_every_status_check(self, engine):
+        today = datetime.now()
+        with Session(engine) as session:
+            session.add(row(today.date(), 120 * TB, free=4 * TB))  # 96.9% used
+            session.commit()
+        cards = with_webhooks(engine, [], today, WebDefaults(disk_full_percent=95))
+        library = cards[-1]
+        assert (library.service, library.state, library.problems[0].key) == ("library", "warn", "fill:/data")
+        # [web]'s thresholds decide
+        assert "under 10 TB free" in with_webhooks(engine, [], today, WebDefaults(disk_full_percent=0, disk_min_free_tb=10))[-1].problems[0].text
+        assert library_status(engine, WebDefaults(disk_full_percent=97), today.date()).state == "ok"

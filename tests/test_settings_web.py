@@ -118,14 +118,27 @@ class TestGeneral:
             client,
             "/settings",
             {"version": 0, "dry_run": "on", "filter_time": "2d", "followup_delay": "30m",
-             "followup_attempts": "0", "followup_lookback": "1d", "plan_max_age": "3d", "min_free_gb": "250"},
+             "followup_attempts": "0", "followup_lookback": "1d", "plan_max_age": "3d", "min_free_gb": "250",
+             "disk_full_percent": "85", "disk_min_free_tb": "10"},
         )
         assert (response.status_code, response.headers["location"]) == (303, "/settings?saved=1")
         assert document(client) == {
             "settings": {"dry_run": True, "filter_time": "2d"},
-            "web": {"followup_delay": "30m", "followup_attempts": 0, "followup_lookback": "1d", "plan_max_age": "3d", "min_free_gb": 250},
+            "web": {"followup_delay": "30m", "followup_attempts": 0, "followup_lookback": "1d", "plan_max_age": "3d", "min_free_gb": 250,
+                    "disk_full_percent": 85, "disk_min_free_tb": 10},
         }
         assert client.app.state.runner.defaults().plan_max_age == timedelta(days=3)
+
+    def test_disk_thresholds(self, client):
+        fields = {"version": 0, "dry_run": "on", "filter_time": "", "followup_delay": "15m", "followup_attempts": "3",
+                  "followup_lookback": "2d", "plan_max_age": "7d", "min_free_gb": "100"}
+        response = post(client, "/settings", {**fields, "disk_full_percent": "101", "disk_min_free_tb": "-1"})
+        assert response.status_code == 400
+        assert "at most 100%" in response.text and "Library disk free space must be at least 0" in response.text
+        # a page from before the fields existed keeps the defaults
+        assert post(client, "/settings", fields).status_code == 303
+        assert document(client)["web"]["disk_full_percent"] == 90
+        assert 'name="disk_full_percent"' in client.get("/settings", headers=auth()).text
 
     def test_invalid_shows_errors_and_saves_nothing(self, client):
         response = post(

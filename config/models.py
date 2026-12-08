@@ -523,6 +523,8 @@ class WebDefaults:
     followup_lookback: (timedelta) Runs and upgrades older than this aren't followed up
     plan_max_age: (timedelta) A removers plan older than this can't be applied
     min_free_gb: (int) Radarr/Sonarr root folders and SABnzbd's folders with less free space (GB) are a problem, 0 is off
+    disk_full_percent: (int) a disk holding Radarr/Sonarr root folders this full (%) is a warning on Status's Library disk card, 0 is off
+    disk_min_free_tb: (int) the same with less free space than this (TB), 0 is off; either one warns
     """
 
     followup_delay: timedelta = timedelta(minutes=15)
@@ -530,6 +532,8 @@ class WebDefaults:
     followup_lookback: timedelta = timedelta(days=2)
     plan_max_age: timedelta = timedelta(days=7)
     min_free_gb: int = 100
+    disk_full_percent: int = 90
+    disk_min_free_tb: int = 0
 
     def __post_init__(self):
         check_types(self)
@@ -542,6 +546,10 @@ class WebDefaults:
             )
         if self.min_free_gb < 0:
             raise ValueError(f"web.min_free_gb must be a whole number of GB, 0 or more, got '{self.min_free_gb}'")
+        if not 0 <= self.disk_full_percent <= 100:
+            raise ValueError(f"web.disk_full_percent must be a whole percent from 0 to 100, got '{self.disk_full_percent}'")
+        if self.disk_min_free_tb < 0:
+            raise ValueError(f"web.disk_min_free_tb must be a whole number of TB, 0 or more, got '{self.disk_min_free_tb}'")
 
 
 @dataclass

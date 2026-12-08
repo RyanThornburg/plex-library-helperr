@@ -20,11 +20,12 @@ from typing import Any
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
-from config.models import ConfigSettings
+from config.models import ConfigSettings, WebDefaults
 from logging_config import redacted
 from web.db import HealthIncident
 from web.jobs import JobRunner, utc_now
 from web import maintenance, play_sessions
+from web.growth import library_status
 from web.kometa import kometa_status
 from web.status import LEVELS, Item, Problem, ServiceStatus, check_all
 from web.sync import BackgroundSync, SyncStatus, save_status
@@ -45,6 +46,7 @@ LABELS = {
     "sabnzbd": "SABnzbd",
     "seerr": "Seerr",
     "kometa": "Kometa",
+    "library": "Library disk",
 }
 # work waiting for someone rather than something wrong, left out of the history
 NOT_RECORDED = {("seerr", "pending"), ("seerr", "issues")}
@@ -159,12 +161,15 @@ def record(engine: Engine, statuses: Iterable[ServiceStatus], now: datetime) -> 
 
 def all_statuses(engine: Engine, settings: ConfigSettings, now: datetime) -> list[ServiceStatus]:
     """every service's card: the ones asked now (web.status), then what webhooks sent"""
-    return with_webhooks(engine, check_all(settings, now), now)
+    return with_webhooks(engine, check_all(settings, now), now, settings.web)
 
 
-def with_webhooks(engine: Engine, found: list[ServiceStatus], now: datetime) -> list[ServiceStatus]:
-    """the cards asked now, with what webhooks sent: failed starts (Tautulli's) on Plex's
-    card while it's connected and checked, then Kometa's card"""
+def with_webhooks(
+    engine: Engine, found: list[ServiceStatus], now: datetime, web: WebDefaults | None = None
+) -> list[ServiceStatus]:
+    """the cards asked now, with what webhooks and syncs stored: failed starts (Tautulli's)
+    on Plex's card while it's connected and checked, then Kometa's card and the library
+    disk's (web.growth's snapshots, against [web] disk_full_percent/disk_min_free_tb)"""
     plex = next((s for s in found if s.service == "plex"), None)
     if plex is not None and plex.state != "off" and not plex.error:
         try:
@@ -173,7 +178,7 @@ def with_webhooks(engine: Engine, found: list[ServiceStatus], now: datetime) -> 
             plex.problems.sort(key=lambda p: -LEVELS.get(p.level, 0))
         except Exception:
             logger.exception("HEALTH\t Couldn't read Plex sessions")
-    return found + [kometa_status(engine, now)]
+    return found + [kometa_status(engine, now), library_status(engine, web or WebDefaults(), now.date())]
 
 
 def check(

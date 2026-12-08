@@ -22,10 +22,11 @@ from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from arr_client import ArrV3
-from config.models import ArrConfig, ConfigSettings
+from config.models import ArrConfig, ConfigSettings, WebDefaults
 from logging_config import failure_text
 from web.db import AppSetting, LibrarySnapshot
 from web.jobs import utc_now
+from web.status import ServiceStatus, size
 from web.sync import BackgroundSync, SyncError, SyncStatus, save_status
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,11 @@ MIN_MEASURED = timedelta(days=30)
 MONTHS_SHOWN = 24
 # arrs write 0001-01-01 for no date
 NO_DATE_BEFORE = datetime(1900, 1, 1)
+# the Library disk card: an error once a disk past a threshold fills within this, a
+# warning when no snapshot is this old (the sync is failing)
+FILLS_WITHIN = 30
+STALE_AFTER = timedelta(days=2)
+TB = 1024**4
 
 
 # ---------------------------------------------------------------------------
@@ -517,8 +523,9 @@ class Report:
     size: int = 0
     items: int = 0
     files: int = 0
-    # the first measured day, None before any
+    # the first and the newest measured day, None before any
     measured_since: date | None = None
+    newest: date | None = None
     estimated_since: date | None = None
 
 
@@ -614,7 +621,7 @@ def report(rows: list[LibrarySnapshot], today: date) -> Report:
     estimated = [r.taken_on for r in rows if r.estimated]
     out.measured_since = min(measured) if measured else None
     out.estimated_since = min(estimated) if estimated else None
-    newest = max(measured) if measured else None
+    newest = out.newest = max(measured) if measured else None
     for (arr, path), points in sorted(series.items()):
         last = points[-1]
         before_30 = value_at(points, today - timedelta(days=30))
@@ -652,3 +659,80 @@ def load_report(engine: Engine, today: date) -> Report:
     with Session(engine) as session:
         rows = list(session.scalars(select(LibrarySnapshot)))
     return report(rows, today)
+
+
+# ---------------------------------------------------------------------------
+# the status page's Library disk card
+# ---------------------------------------------------------------------------
+
+
+def how_long(days: int) -> str:
+    """days as the unit a person would say"""
+    if days < 60:
+        return f"{days} day{'s' if days != 1 else ''}"
+    if days < 730:
+        return f"{round(days / 30.4)} months"
+    years = days / 365.25
+    return f"{years:.1f} years" if years < 10 else f"{years:.0f} years"
+
+
+def used_percent(f: Forecast) -> float:
+    return 100 * (f.total - f.free) / f.total if f.total else 0.0
+
+
+def disk_problem(f: Forecast, web: WebDefaults) -> tuple[str, str] | None:
+    """(level, text) when a disk is past [web] disk_full_percent or under
+    disk_min_free_tb (0 turns either off); an error when it fills within FILLS_WITHIN days"""
+    used = used_percent(f)
+    reasons = []
+    if web.disk_full_percent and used >= web.disk_full_percent:
+        reasons.append(f"the warning is at {web.disk_full_percent}% full")
+    if web.disk_min_free_tb and f.free < web.disk_min_free_tb * TB:
+        reasons.append(f"the warning is under {web.disk_min_free_tb:,} TB free")
+    if not reasons:
+        return None
+    text = f"{f.disk} is {used:.0f}% full, {size(f.free)} free of {size(f.total)}"
+    if f.days_left is not None:
+        text += f", full in about {how_long(f.days_left)} at the current rate"
+    text += f" ({' and '.join(reasons)})"
+    level = "bad" if f.days_left is not None and f.days_left <= FILLS_WITHIN else "warn"
+    return level, text
+
+
+def library_answers(status: ServiceStatus, r: Report, web: WebDefaults, today: date) -> ServiceStatus:
+    """the card from the growth report: off before any snapshot, a disk past a
+    threshold a problem keyed fill:<disk>, an old snapshot a warning"""
+    if r.measured_since is None:
+        status.state = "off"
+        return status
+    newest = r.newest
+    summary = []
+    for f in r.forecasts:
+        used = f"{used_percent(f):.0f}% used, {size(f.free)} free of {size(f.total)}"
+        full = f"full in about {how_long(f.days_left)}" if f.days_left is not None else "not filling"
+        status.facts.append((f.disk, f"{used} · {full}"))
+        summary.append(f"{f.disk} {used_percent(f):.0f}% used, {full}")
+        if found := disk_problem(f, web):
+            status.problem(found[0], found[1], f"fill:{f.disk}")
+    status.facts.append(("Library", f"{size(r.size)} in {r.items:,} movies and shows"))
+    if newest is not None and today - newest >= STALE_AFTER:
+        status.problem(
+            "warn",
+            f"Library growth hasn't been read since {newest.isoformat()}, see Library → Growth",
+            "stale",
+        )
+    status.summary = "; ".join(summary)
+    return status
+
+
+def library_status(engine: Engine, web: WebDefaults, today: date) -> ServiceStatus:
+    """the Library disk card; a database problem is its error rather than the page's"""
+    status = ServiceStatus("library", "Library disk")
+    try:
+        r = load_report(engine, today)
+    except Exception:
+        logger.exception("WEB\t Couldn't read the library snapshots")
+        status.error = "Couldn't read the library snapshots from the database (see the web log)"
+        status.state = "bad"
+        return status
+    return library_answers(status, r, web, today)

@@ -63,7 +63,10 @@ NEEDS = {
     "seerr": ("Seerr", "seerr"),
 }
 # a service set up somewhere other than Settings → Connections
-SETUP = {"kometa": ("Send Kometa's webhooks here", "/settings/webhook#kometa")}
+SETUP = {
+    "kometa": ("Send Kometa's webhooks here", "/settings/webhook#kometa"),
+    "library": ("Connect Radarr or Sonarr, then see Library → Growth", "/library/growth"),
+}
 # the arrs whose stuck downloads can be removed here
 QUEUES = {"radarr": "Radarr", "sonarr": "Sonarr"}
 # the status page's recent problems
@@ -85,7 +88,7 @@ def statuses(
     others = [{"name": l.name, "local": l.url, "public": l.public_url, "service": l.service} for l in settings.links]
     now = utc_now()
     # like health.all_statuses, with check_all from here so tests can replace it
-    found = with_webhooks(request.app.state.engine, check_all(settings, now), now)
+    found = with_webhooks(request.app.state.engine, check_all(settings, now), now, settings.web)
     # what the page shows is recorded too, so the header pill and the sidebar badges
     # (read from the incidents) agree with it instead of with the last background check
     try:

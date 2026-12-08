@@ -86,6 +86,8 @@ def general(request: Request, values: dict[str, Any] | None = None, errors: list
         "followup_lookback": config.format_duration(web.followup_lookback),
         "plan_max_age": config.format_duration(web.plan_max_age),
         "min_free_gb": web.min_free_gb,
+        "disk_full_percent": web.disk_full_percent,
+        "disk_min_free_tb": web.disk_min_free_tb,
     }
     return page(request, "general", {"values": values}, errors)
 
@@ -101,6 +103,9 @@ def save_general(request: Request, fields: FormLists) -> Response:
         "followup_lookback": first(fields, "followup_lookback"),
         "plan_max_age": first(fields, "plan_max_age"),
         "min_free_gb": first(fields, "min_free_gb"),
+        # a page from before these fields existed keeps the defaults
+        "disk_full_percent": first(fields, "disk_full_percent") or str(WebDefaults.disk_full_percent),
+        "disk_min_free_tb": first(fields, "disk_min_free_tb") or str(WebDefaults.disk_min_free_tb),
     }
     checked_duration(values["filter_time"], "Only media added within", errors, optional=True)
     checked_duration(values["followup_delay"], "Follow-up delay", errors)
@@ -108,6 +113,10 @@ def save_general(request: Request, fields: FormLists) -> Response:
     checked_duration(values["followup_lookback"], "Follow-up look back", errors)
     checked_duration(values["plan_max_age"], "Plan max age", errors)
     min_free_gb = checked_int(values["min_free_gb"], "Low disk space", errors, 0)
+    disk_full_percent = checked_int(values["disk_full_percent"], "Library disk full at", errors, 0)
+    if disk_full_percent is not None and disk_full_percent > 100:
+        errors.append("Library disk full at must be at most 100%")
+    disk_min_free_tb = checked_int(values["disk_min_free_tb"], "Library disk free space", errors, 0)
     if errors:
         return general(request, values, errors)
 
@@ -124,6 +133,8 @@ def save_general(request: Request, fields: FormLists) -> Response:
         "followup_lookback": values["followup_lookback"],
         "plan_max_age": values["plan_max_age"],
         "min_free_gb": min_free_gb,
+        "disk_full_percent": disk_full_percent,
+        "disk_min_free_tb": disk_min_free_tb,
     }
     return commit(
         request,

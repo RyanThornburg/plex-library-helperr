@@ -19,6 +19,7 @@ from web.growth import (
     RATE_WINDOW,
     STATUS_SETTING,
     GrowthSync,
+    how_long,
     Month,
     Report,
     load_report,
@@ -237,16 +238,6 @@ def level(days_left: int | None) -> str:
     if days_left <= VERY_SOON_DAYS:
         return "bad"
     return "warn" if days_left <= SOON_DAYS else ""
-
-
-def how_long(days: int) -> str:
-    """days as the unit a person would say"""
-    if days < 60:
-        return f"{days} day{'s' if days != 1 else ''}"
-    if days < 730:
-        return f"{round(days / 30.4)} months"
-    years = days / 365.25
-    return f"{years:.1f} years" if years < 10 else f"{years:.0f} years"
 
 
 def report_dict(r: Report) -> dict[str, Any]:
