@@ -2,6 +2,12 @@
 
 What changed in each release. Versions are `MAJOR.MINOR.PATCH`: the major number goes up when upgrading needs you to do something (a new required setting, a removed feature, a change that breaks the API), the minor number for new features, the patch number for fixes.
 
+## 2.12.0 (2026-12-08)
+
+### New
+
+- Status: a Library disk card for each disk holding your Radarr and Sonarr root folders, with how full it is and when it fills at the current rate (from Library → Growth). It's a warning once a disk reaches a percentage full or drops under some free space, and an error when it would also fill within 30 days. Set either threshold on Settings → General: **Library disk full at** (90% by default) and **or free space below** (in TB, off by default). The card also warns when the library hasn't been read for 2 days.
+
 ## 2.11.0 (2026-12-08)
 
 ### New
