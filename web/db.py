@@ -1,17 +1,19 @@
 """db.py - sqlite database, schema changes go through alembic migrations in web/migrations"""
 
 import pathlib
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Engine,
     ForeignKey,
     String,
     Text,
+    UniqueConstraint,
     create_engine,
     event,
     false,
@@ -334,6 +336,32 @@ class LibraryItem(Base):
     last_viewer: Mapped[str | None] = mapped_column(String(255))
     synced_at: Mapped[datetime]
 
+
+class LibrarySnapshot(Base):
+    """a radarr/sonarr root folder on a day, for library growth (web.growth): one a day,
+    the day's last read winning, kept for good; `estimated` rows are the past worked out
+    from the files the library had when it was first read, one per month's end"""
+
+    __tablename__ = "library_snapshots"
+    __table_args__ = (UniqueConstraint("taken_on", "arr", "root_folder", "estimated"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    taken_on: Mapped[date] = mapped_column(index=True)
+    # radarr or sonarr
+    arr: Mapped[str] = mapped_column(String(8))
+    root_folder: Mapped[str] = mapped_column(String(1000))
+    # movies/series with a file, their files (sonarr: episodes with a file, as its
+    # statistics count them) and size on disk
+    items: Mapped[int]
+    files: Mapped[int]
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    # the root folder's free space and its disk (the arr's diskspace mount and size);
+    # None on estimated rows
+    free_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    total_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    disk: Mapped[str | None] = mapped_column(String(1000))
+    estimated: Mapped[bool]
+    recorded_at: Mapped[datetime]
 
 
 class Playback(Base):

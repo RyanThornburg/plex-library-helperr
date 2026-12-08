@@ -72,7 +72,10 @@ SECTIONS = [
     ]),
     ("movers", "Movers", "/movers", "movers", []),
     ("removers", "Removers", "/removers", "trash", []),
-    ("library", "Library", "/library", "library", []),
+    ("library", "Library", "/library", "library", [
+        ("watched", "What's watched", "/library", ("/library",)),
+        ("growth", "Growth", "/library/growth", ("/library/growth",)),
+    ]),
     ("requests", "Requests", "/requests", "inbox", [
         ("stats", "Who watches", "/requests", ("/requests",)),
         ("new", "Add a request", "/requests/new", ("/requests/new",)),

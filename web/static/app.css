@@ -921,6 +921,28 @@ svg.share {
 .share-fill { fill: var(--info); }
 .share-high .share-fill { fill: var(--accent); }
 
+/* Library growth's charts: svgs drawn by web.growth_routes, one series in Signal Blue
+   (data), the estimated past dashed or lighter, recessive hairline grid, a tooltip per
+   month from each hover column's <title> */
+.chart { margin: 0 0 8px; padding: 12px 12px 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.chart svg { display: block; width: 100%; height: auto; max-height: 320px; overflow: visible; }
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-base { stroke: color-mix(in srgb, var(--text) 35%, transparent); }
+.chart-tick { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart-label { fill: var(--text); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-area { fill: color-mix(in srgb, var(--info) 10%, transparent); }
+.chart-line { fill: none; stroke: var(--info); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-line-estimated { stroke-dasharray: 5 5; }
+.chart-dot { fill: var(--info); stroke: var(--surface); stroke-width: 2; }
+.chart-bar { fill: var(--info); }
+.chart-bar-estimated { fill: color-mix(in srgb, var(--info) 40%, transparent); }
+.chart-hit { fill: transparent; }
+.chart-hit:hover { fill: color-mix(in srgb, var(--text) 5%, transparent); }
+/* the key before a chart's note: a dashed line, or a light bar */
+.chart-key { display: inline-block; width: 20px; vertical-align: middle; margin-right: 2px; }
+.chart-key-estimated { border-top: 2px dashed var(--info); }
+.chart-key-estimated-bar { height: 10px; width: 10px; border-radius: 2px; background: color-mix(in srgb, var(--info) 40%, transparent); }
+
 /* wide tables on a phone (table.stack): each row stacks instead of scrolling sideways.
    The row's name (.lead, after any .first cells such as a checkbox or #) leads with its
    status (.end) on the right; the other cells follow with their column's name

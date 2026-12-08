@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Library growth · Helperr{% endblock %}
+{% block head %}{% if syncing %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% macro axes(c) -%}
+{% for y, label in c.y_ticks %}<line class="chart-grid{% if y == c.baseline %} chart-base{% endif %}" x1="{{ c.plot_left }}" x2="{{ c.plot_right }}" y1="{{ y }}" y2="{{ y }}"/><text class="chart-tick" x="{{ c.plot_left - 8 }}" y="{{ y + 4 }}" text-anchor="end">{{ label }}</text>{% endfor %}
+{% for x, label in c.x_ticks %}<text class="chart-tick" x="{{ x }}" y="{{ c.height - 8 }}" text-anchor="middle">{{ label }}</text>{% endfor %}
+{%- endmacro %}
+{% macro hits(c) -%}
+{% for x, w, tip in c.hits %}<rect class="chart-hit" x="{{ x }}" y="0" width="{{ w }}" height="{{ c.height - 20 }}"><title>{{ tip }}</title></rect>{% endfor %}
+{%- endmacro %}
+{% block toolbar %}
+<div class="group">{{ ui.tool_post("refresh", "Syncing…" if syncing else "Sync now", "/library/growth/sync", disabled=syncing or missing) }}</div>
+{% endblock %}
+{% block content %}
+{% set r = report %}
+<h1>Library growth</h1>
+<p class="muted">How big each Radarr and Sonarr root folder is over time, and when its disk fills at the current rate. Read every {{ interval_hours }} hours, one snapshot a day kept for good{% if status.finished_at %}, last {{ status.finished_at | localtime }}{% endif %}.</p>
+{% if syncing %}<p class="banner">Reading Radarr and Sonarr. The first read also works out the past from every file, a few minutes for a big TV library; this page refreshes until it's done.</p>{% endif %}
+{% if missing %}<p class="banner banner-warn">Connect Radarr or Sonarr on <a href="/settings/connections">Settings → Connections</a> to track the library's growth here.</p>{% endif %}
+{% if status.error %}<p class="banner banner-bad">{{ status.error }}</p>{% endif %}
+
+{% if not r.roots %}
+<p class="empty">Nothing read yet.{% if not missing %} The first read starts with the app; Sync now reads again.{% endif %}</p>
+{% else %}
+<p class="verdict">{{ size(r.size) }} in {{ "{:,}".format(r.items) }} movies and shows ({{ "{:,}".format(r.files) }} files).
+{%- for f in r.forecasts %}{% set lv = level(f.days_left) %} <span{% if lv %} class="state-{{ lv }}"{% endif %}>{{ f.disk }} {% if f.days_left is not none %}full in about {{ how_long(f.days_left) }}{% else %}isn't filling{% endif %}</span>{% if not loop.last %};{% else %}.{% endif %}{% endfor %}</p>
+
+{% if r.forecasts %}
+<h2>Disks</h2>
+<table class="stack">
+  <thead><tr><th>Disk</th><th>Used</th><th>Growing</th><th>Full in</th></tr></thead>
+  <tbody>
+    {% for f in r.forecasts %}
+    <tr>
+      <td class="first lead"><code>{{ f.disk }}</code><br><span class="muted">{{ f.arrs | join(" and ") }}'s root folders</span></td>
+      <td class="with-share" data-label="Used">{{ ui.share(100 * (f.total - f.free) / f.total) }}{{ (100 * (f.total - f.free) / f.total) | round | int }}%<br><span class="muted">{{ size(f.free) }} free of {{ size(f.total) }}</span></td>
+      <td data-label="Growing">{% if f.rate %}{{ size(f.rate) }} a day{% else %}-{% endif %}<br><span class="muted">{% if f.basis == "measured" %}free space, measured{% else %}the library, last {{ rate_days }} days{% endif %}</span></td>
+      <td data-label="Full in">{% if f.days_left is not none %}{% set lv = level(f.days_left) %}<span{% if lv %} class="state-{{ lv }}"{% endif %}>{{ how_long(f.days_left) }}</span>{% else %}-{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="hint">At the rate the disk's free space has gone down over the last {{ rate_days }} days once there's a month of snapshots; until then at the rate the library grew, which leaves out downloads, backups and anything else on the disk.</p>
+{% endif %}
+
+{% if size_chart %}
+{% set c = size_chart %}
+<h2>Size</h2>
+<p class="muted">At the end of each month.{% if r.estimated_since %} <span class="chart-key chart-key-estimated" aria-hidden="true"></span> Estimated before {{ r.measured_since | string if r.measured_since else "the first snapshot" }} from the files you have now, back to {{ r.estimated_since.strftime("%B %Y") }}, the earliest Radarr and Sonarr know of.{% endif %}</p>
+<figure class="chart">
+<svg viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Library size by month, {{ size(r.months[0].size) }} at the end of {{ r.months[0].end.strftime('%B %Y') }} to {{ size(r.months[-1].size) }} now">
+  {{ axes(c) }}
+  <path class="chart-area" d="{{ c.area_path }}"/>
+  {% if c.estimated_path %}<path class="chart-line chart-line-estimated" d="{{ c.estimated_path }}"/>{% endif %}
+  {% if c.measured_path %}<path class="chart-line" d="{{ c.measured_path }}"/>{% endif %}
+  <circle class="chart-dot" cx="{{ c.end[0] }}" cy="{{ c.end[1] }}" r="4"/>
+  <text class="chart-label" x="{{ c.end[0] - 8 }}" y="{{ c.end[1] - 10 }}" text-anchor="end">{{ c.end[2] }}</text>
+  {{ hits(c) }}
+</svg>
+</figure>
+{% endif %}
+
+{% if added_chart %}
+{% set c = added_chart %}
+<h2>Added each month</h2>
+<p class="muted">The last {{ months_shown }} months. Below the line, more left than came (removers, deleted shows).{% if r.estimated_since %} <span class="chart-key chart-key-estimated-bar" aria-hidden="true"></span> Lighter months are estimated: only what you still have, so deletions don't show.{% endif %}</p>
+<figure class="chart">
+<svg viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Size added each month">
+  {{ axes(c) }}
+  {% for d, estimated, tip in c.bars %}<path class="chart-bar{% if estimated %} chart-bar-estimated{% endif %}" d="{{ d }}"><title>{{ tip }}</title></path>{% endfor %}
+  {{ hits(c) }}
+</svg>
+</figure>
+{% endif %}
+
+<h2>Root folders</h2>
+<table class="stack" data-sortable>
+  <thead><tr><th>Root folder</th><th>Items</th><th>Files or episodes</th><th>Size</th><th>Last 30 days</th><th>Last year</th></tr></thead>
+  <tbody>
+    {% for root in r.roots %}
+    <tr{% if not root.current %} class="muted"{% endif %}>
+      <td class="long first lead"><code>{{ root.path }}</code><br><span class="muted">{{ LABELS[root.arr] }}{% if not root.current %}, no longer a root folder{% endif %}</span></td>
+      <td data-label="Items" data-sort="{{ root['items'] }}">{{ "{:,}".format(root['items']) }}</td>
+      <td data-label="{{ 'Episodes' if root.arr == 'sonarr' else 'Files' }}" data-sort="{{ root.files }}">{{ "{:,}".format(root.files) }}</td>
+      <td class="with-share" data-label="Size" data-sort="{{ root.size }}">{{ ui.share(root.share) }}{{ size(root.size) }}</td>
+      <td data-label="Last 30 days" data-sort="{{ root.change_30d if root.change_30d is not none else '' }}">{% if root.change_30d is not none %}{{ "+" if root.change_30d >= 0 else "-" }}{{ size(root.change_30d | abs) }}{% else %}-{% endif %}</td>
+      <td data-label="Last year" data-sort="{{ root.change_365d if root.change_365d is not none else '' }}">{% if root.change_365d is not none %}{{ "+" if root.change_365d >= 0 else "-" }}{{ size(root.change_365d | abs) }}{% else %}-{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<details class="muted column-notes">
+  <summary>Items are movies or shows with at least one file; Sonarr counts episodes, not files. Sizes are what Radarr and Sonarr report on disk.</summary>
+  <p>{% if r.estimated_since %}Before the first snapshot{% if r.measured_since %} ({{ r.measured_since }}){% endif %} the past is worked out from the files the library has now: a file counts from when its movie or show was added, or when it aired or was released if that was later (a file's own date resets on every upgrade and re-download). Files deleted since aren't in it and an upgraded file counts at today's size, so the past reads smaller than it was and the estimated months show what came and stayed. {% endif %}From the first snapshot on, every day is what the arrs reported that day.</p>
+</details>
+{% endif %}
+{% endblock %}

@@ -14,7 +14,7 @@ It started as a script to move documentaries in Radarr to their own folder and l
 
 - **Status:** what Unraid, Plex (and the machine it runs on), Radarr, Sonarr, SABnzbd, Bazarr, Seerr and Kometa are doing now, with one line saying whether anything needs you. Checked every 5 minutes, with a year of problem history.
 - **Stuck downloads:** remove downloads Radarr and Sonarr won't finish, by hand or automatically.
-- **Library:** what nobody watches, by library, type and requester.
+- **Library:** what nobody watches, by library, type and requester, and how fast each root folder grows, with when the disk fills at that rate.
 - **Requests:** who requested what in Seerr, and whether they watched it.
 - **Playback:** who is transcoding, on which device, and what to change to fix it.
 - **Assistant:** ask Claude about a problem in plain words. It investigates your services and proposes a fix you confirm (needs an Anthropic API key).
