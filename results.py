@@ -88,14 +88,16 @@ class TrashedItem:
 
 @dataclass
 class JobResult:
-    """everything a job run changed, the folders/libraries left to scan, and errors that
-    stopped part of the job early (details of skipped media stay in the log)"""
+    """everything a job run changed, the folders/libraries left to scan, errors that
+    stopped part of the job early and warnings about what was left out without failing
+    the run (details of skipped media stay in the log)"""
 
     job: str
     changes: list[Change] = field(default_factory=list[Change])
     scan_dirs: set[str] = field(default_factory=set[str])
     plex_libraries: set[str] = field(default_factory=set[str])
     errors: list[str] = field(default_factory=list[str])
+    warnings: list[str] = field(default_factory=list[str])
     removals: list[PlannedRemoval] = field(default_factory=list[PlannedRemoval])
     trash: list[TrashedItem] = field(default_factory=list[TrashedItem])
     # trash_sync: the planned or applied changes, and the guides' commit they're from
@@ -114,6 +116,7 @@ class JobResult:
             "scan_dirs": sorted(self.scan_dirs),
             "plex_libraries": sorted(self.plex_libraries),
             "errors": list(self.errors),
+            "warnings": list(self.warnings),
             "removals": [asdict(r) for r in self.removals],
             "trash": [asdict(t) for t in self.trash],
             "plan": [asdict(p) for p in self.plan],
@@ -122,10 +125,11 @@ class JobResult:
 
     def log_summary(self) -> None:
         logger.info(
-            "SUMMARY %s: %s changes, %s errors",
+            "SUMMARY %s: %s changes, %s errors, %s warnings",
             self.job,
             len(self.changes),
             len(self.errors),
+            len(self.warnings),
         )
         for c in self.changes:
             extra = [f"{len(c.items)} items"] if c.items else []
@@ -140,3 +144,5 @@ class JobResult:
             )
         for e in self.errors:
             logger.error("SUMMARY %s", e)
+        for w in self.warnings:
+            logger.warning("SUMMARY %s", w)

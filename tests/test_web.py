@@ -356,6 +356,20 @@ class TestJobRoutes:
         run_page = client.get(f"/runs/{live['id']}", headers=auth()).text
         assert '<dd><span class="tag tag-live">live</span></dd>' in run_page
 
+    def test_run_page_shows_warnings(self, settings):
+        def run_job(job, config):
+            return JobResult(job, warnings=["Radarr: German Scene: the guides give it more than one condition named RiLE, not synced"])
+
+        app = create_app(settings, keys=FakeKeys(), run_job=run_job, load_config=live_config, run_scheduler=False)
+        with TestClient(app) as c:
+            c.post("/jobs/movers?dry_run=true", headers={**auth(), **ORIGIN})
+            wait(c)
+            [run] = c.get("/api/runs", headers=auth()).json()
+            assert run["status"] == "succeeded"
+            page = c.get(f"/runs/{run['id']}", headers=auth()).text
+        assert "<h2>Warnings</h2>" in page and "named RiLE, not synced" in page
+        assert "<h2>Errors</h2>" not in page
+
     def test_unknown_job_is_404(self, client):
         assert client.post("/jobs/nope", headers={**auth(), **ORIGIN}).status_code == 404
         assert client.get("/jobs/nope/confirm", headers=auth()).status_code == 404

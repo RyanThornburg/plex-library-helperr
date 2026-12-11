@@ -43,12 +43,12 @@ def comparison(arr: str, config: Any, state: ArrState | None, guide: ArrGuide | 
     shows it: custom formats, quality sizes and each profile (by name, casefolded)"""
     if config is None or state is None or guide is None:
         return None
-    steps, problems = plan_arr(arr.upper(), guide, state, config.trash)
+    steps, problems, warnings = plan_arr(arr.upper(), guide, state, config.trash)
     changes = [asdict(step.change) for step in steps]
     return {
         "enabled": config.trash.enabled,
         "count": len(changes),
-        "problems": problems,
+        "problems": problems + warnings,
         "formats": [c for c in changes if c["kind"] in ("format_update", "format_add")],
         "sizes": next((c for c in changes if c["kind"] == "sizes"), None),
         "profiles": {c["title"].casefold(): c for c in changes if c["kind"] in ("profile", "profile_add")},

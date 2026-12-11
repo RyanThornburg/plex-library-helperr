@@ -142,13 +142,13 @@ def keys(steps):
 class TestPlan:
     def test_in_line_plans_nothing(self):
         # radarr's own exceptLanguage default isn't a difference
-        steps, problems = plan_arr("RADARR", guide(), arr_state(), TrashSettings(formats=True, quality_sizes="movie", profiles=[TrashProfile("HD Bluray + WEB", "p-hd", settings=True)]))
+        steps, problems, _ = plan_arr("RADARR", guide(), arr_state(), TrashSettings(formats=True, quality_sizes="movie", profiles=[TrashProfile("HD Bluray + WEB", "p-hd", settings=True)]))
         assert (steps, problems) == ([], [])
 
     def test_a_fixed_regex_is_a_format_update(self):
         state = arr_state()
         state.formats[1] = arr_format(2, "LQ", r"\b(yts)\b")
-        steps, _ = plan_arr("RADARR", guide(), state, TrashSettings(formats=True))
+        steps, _, _ = plan_arr("RADARR", guide(), state, TrashSettings(formats=True))
         [step] = steps
         assert (step.change.key, step.change.kind, step.change.lines) == (
             "radarr:format:t-lq", "format_update", [r"Condition LQ: value \b(yts)\b → \b(yify)\b"],
@@ -174,7 +174,7 @@ class TestPlan:
             {"format": 3, "name": "DV", "score": 100},  # scored, so kept in line too
         ])]
         link = TrashProfile("HD Bluray + WEB", "p-hd", score_set="sqp-1-1080p")
-        steps, _ = plan_arr("RADARR", guide(), state, TrashSettings(profiles=[link]))
+        steps, _, _ = plan_arr("RADARR", guide(), state, TrashSettings(profiles=[link]))
         [step] = steps
         assert step.change.key == "radarr:profile:6"
         assert step.change.lines == ["AMZN: 0 → 70", "DV: 100 → 1500", "LQ: -10000 → -20000"]
@@ -187,18 +187,18 @@ class TestPlan:
             {"format": 3, "name": "DV", "score": 0}, {"format": 9, "name": "My own", "score": 5},
         ])]
         link = TrashProfile("hd bluray + web", "p-hd", scores=["lq = -30000", "My own = 50"])
-        steps, _ = plan_arr("RADARR", guide(), state, TrashSettings(profiles=[link]))
+        steps, _, _ = plan_arr("RADARR", guide(), state, TrashSettings(profiles=[link]))
         assert steps[0].change.lines == ["My own: 5 → 50"]
 
     def test_an_override_for_an_unknown_format_is_a_problem(self):
-        _, problems = plan_arr("RADARR", guide(), arr_state(), TrashSettings(profiles=[TrashProfile("HD Bluray + WEB", "p-hd", scores=["Nope = 1"])]))
+        _, problems, _ = plan_arr("RADARR", guide(), arr_state(), TrashSettings(profiles=[TrashProfile("HD Bluray + WEB", "p-hd", scores=["Nope = 1"])]))
         assert problems == ["HD Bluray + WEB: Score override for nope: no custom format by that name"]
 
     def test_a_missing_format_is_added_and_the_profile_waits_for_it(self):
         g = guide()
         g.profiles["p-hd"]["formatItems"]["DV HDR10"] = "t-new"
         g.formats["t-new"] = cf("t-new", "DV HDR10", "hdr", {"default": 500})
-        steps, _ = plan_arr("RADARR", g, arr_state(), TrashSettings(profiles=[TrashProfile("HD Bluray + WEB", "p-hd")]))
+        steps, _, _ = plan_arr("RADARR", g, arr_state(), TrashSettings(profiles=[TrashProfile("HD Bluray + WEB", "p-hd")]))
         assert keys(steps) == [("format_add", "DV HDR10"), ("profile", "HD Bluray + WEB")]
         assert steps[1].needs == ["DV HDR10"]
         assert steps[1].change.lines == ["DV HDR10: new custom format, scored 500"]
@@ -207,14 +207,14 @@ class TestPlan:
         state = arr_state()
         state.profiles = [arr_profile(minFormatScore=-5000, cutoff=1001)]
         assert plan_arr("RADARR", guide(), state, TrashSettings(profiles=[TrashProfile("HD Bluray + WEB", "p-hd")]))[0] == []
-        steps, _ = plan_arr("RADARR", guide(), state, TrashSettings(profiles=[TrashProfile("HD Bluray + WEB", "p-hd", settings=True)]))
+        steps, _, _ = plan_arr("RADARR", guide(), state, TrashSettings(profiles=[TrashProfile("HD Bluray + WEB", "p-hd", settings=True)]))
         assert steps[0].change.lines == ["Upgrade until: WEB 1080p → Bluray-1080p", "Minimum custom format score: -5000 → 0"]
 
     def test_allowed_qualities_in_order_are_compared(self):
         state = arr_state()
         items = arr_profile()["items"]
         state.profiles = [arr_profile(items=[items[0], items[2], items[1]])]  # bluray below web
-        steps, _ = plan_arr("RADARR", guide(), state, TrashSettings(profiles=[TrashProfile("HD Bluray + WEB", "p-hd", settings=True)]))
+        steps, _, _ = plan_arr("RADARR", guide(), state, TrashSettings(profiles=[TrashProfile("HD Bluray + WEB", "p-hd", settings=True)]))
         assert steps[0].change.lines == [
             "Qualities (best first): WEB 1080p (WEBRip-1080p, WEBDL-1080p), Bluray-1080p → Bluray-1080p, WEB 1080p (WEBRip-1080p, WEBDL-1080p)"
         ]
@@ -223,13 +223,13 @@ class TestPlan:
     def test_quality_sizes(self):
         state = arr_state()
         state.definitions[0]["minSize"] = 20
-        steps, _ = plan_arr("RADARR", guide(), state, TrashSettings(quality_sizes="movie"))
+        steps, _, _ = plan_arr("RADARR", guide(), state, TrashSettings(quality_sizes="movie"))
         assert steps[0].change.lines == ["Bluray-1080p: 20–1999–2000 → 50.4–1999–2000 MB/min"]
-        _, problems = plan_arr("RADARR", guide(), state, TrashSettings(quality_sizes="anime"))
+        _, problems, _ = plan_arr("RADARR", guide(), state, TrashSettings(quality_sizes="anime"))
         assert problems == ["The guides have no anime quality sizes"]
 
     def test_a_linked_profile_that_is_gone(self):
-        _, problems = plan_arr("RADARR", guide(), arr_state(), TrashSettings(profiles=[TrashProfile("Gone", "p-hd")]))
+        _, problems, _ = plan_arr("RADARR", guide(), arr_state(), TrashSettings(profiles=[TrashProfile("Gone", "p-hd")]))
         assert problems == ["Radarr has no quality profile Gone"]
 
 
@@ -250,7 +250,7 @@ class TestDiff:
     def test_format_update(self):
         state = arr_state()
         state.formats[1] = arr_format(2, "LQ", r"\b(yts)\b")
-        [step], _ = plan_arr("RADARR", guide(), state, TrashSettings(formats=True))
+        [step], _, _ = plan_arr("RADARR", guide(), state, TrashSettings(formats=True))
         [row] = step.change.diff["conditions"]
         assert (row["condition"], row["what"], row["have"], row["want"]) == ("LQ", "value", r"\b(yts)\b", r"\b(yify)\b")
         assert (row["text"]["added"], row["text"]["removed"]) == (["yify"], ["yts"])
@@ -260,26 +260,49 @@ class TestDiff:
         g = guide()
         lq = g.format_named("LQ")
         lq["specifications"].append({"name": "Size", "implementation": "SizeSpecification", "negate": True, "fields": {"min": 0, "max": 1}})
-        [step], _ = plan_arr("RADARR", g, arr_state(), TrashSettings(formats=True))
+        [step], _, _ = plan_arr("RADARR", g, arr_state(), TrashSettings(formats=True))
         [row] = step.change.diff["conditions"]
         assert (row["what"], row["want"], row["implementation"]) == ("added", "not min: 0; max: 1", "SizeSpecification")
 
     def test_a_guide_format_with_two_conditions_of_a_name_isnt_synced(self):
-        """by name the review would show one, the arr would get both"""
+        """by name the review would show one, the arr would get both. A warning: the
+        guides' to fix, everything else syncs"""
         g = guide()
         lq = g.format_named("LQ")
         lq["specifications"] = [
             {"name": "LQ", "implementation": "ReleaseTitleSpecification", "negate": True, "required": True, "fields": {"value": ".*"}},
             {"name": "LQ", "implementation": "ReleaseTitleSpecification", "fields": {"value": r"\b(yify|newgroup)\b"}},
         ]
-        steps, problems = plan_arr("RADARR", g, arr_state(), TrashSettings(formats=True))
-        assert steps == []
-        assert problems == ["LQ: the guides give it more than one condition named LQ, not synced"]
+        steps, problems, warnings = plan_arr("RADARR", g, arr_state(), TrashSettings(formats=True))
+        assert steps == [] and problems == []
+        assert warnings == ["LQ: the guides give it more than one condition named LQ, not synced"]
+
+    def test_exact_copies_of_a_guide_condition_count_once(self):
+        """the guides listed German Scene's RiLE twice, word for word"""
+        data = copy.deepcopy(GUIDE_DATA)
+        lq = data["radarr"]["formats"][1]
+        lq["specifications"] = lq["specifications"] * 2
+        g = Guides.from_data(GUIDES.commit, data).radarr
+        assert len(g.format_named("LQ")["specifications"]) == 1
+        assert plan_arr("RADARR", g, arr_state(), TrashSettings(formats=True)) == ([], [], [])
+        state = arr_state()
+        state.formats[1] = arr_format(2, "LQ", "old")
+        [step], problems, warnings = plan_arr("RADARR", g, state, TrashSettings(formats=True))
+        assert (step.change.title, problems, warnings) == ("LQ", [], [])
+        assert step.change.lines == [r"Condition LQ: value old → \b(yify)\b"]
+
+    def test_copies_differing_in_a_field_arent_copies(self):
+        data = copy.deepcopy(GUIDE_DATA)
+        lq = data["radarr"]["formats"][1]
+        lq["specifications"].append({**lq["specifications"][0], "negate": True})
+        g = Guides.from_data(GUIDES.commit, data).radarr
+        _, _, warnings = plan_arr("RADARR", g, arr_state(), TrashSettings(formats=True))
+        assert warnings == ["LQ: the guides give it more than one condition named LQ, not synced"]
 
     def test_an_arr_format_with_two_conditions_of_a_name_shows_one_going(self):
         state = arr_state()
         state.formats[1]["specifications"] = state.formats[1]["specifications"] * 2
-        [step], _ = plan_arr("RADARR", guide(), state, TrashSettings(formats=True))
+        [step], _, _ = plan_arr("RADARR", guide(), state, TrashSettings(formats=True))
         assert [(r["condition"], r["what"]) for r in step.change.diff["conditions"]] == [("LQ", "removed")]
 
     def test_profile_scores_settings_and_qualities(self):
@@ -290,7 +313,7 @@ class TestDiff:
             formatItems=[{"format": 1, "name": "AMZN", "score": 0}, {"format": 2, "name": "LQ", "score": -30000}],
         )]
         link = TrashProfile("HD Bluray + WEB", "p-hd", settings=True, scores=["LQ = -30000", "DV = 5"])
-        [step], _ = plan_arr("RADARR", guide(), state, TrashSettings(profiles=[link]))
+        [step], _, _ = plan_arr("RADARR", guide(), state, TrashSettings(profiles=[link]))
         diff = step.change.diff
         assert (diff["follows"], diff["score_set"]) == ("HD Bluray + WEB", "default")
         assert diff["scores"] == [
@@ -306,7 +329,7 @@ class TestDiff:
     def test_quality_sizes(self):
         state = arr_state()
         state.definitions[0]["minSize"] = 20
-        [step], _ = plan_arr("RADARR", guide(), state, TrashSettings(quality_sizes="movie"))
+        [step], _, _ = plan_arr("RADARR", guide(), state, TrashSettings(quality_sizes="movie"))
         assert step.change.diff == {"sizes": [{"quality": "Bluray-1080p", "part": "size:Bluray-1080p", "have": [20, 1999, 2000], "want": [50.4, 1999, 2000]}]}
 
 
@@ -348,7 +371,7 @@ class TestImport:
             TrashProfile("New", "p-hd", create=True)
 
     def test_plans_the_new_profile(self):
-        [step], problems = plan_arr("RADARR", guide(), arr_state(), TrashSettings(profiles=[self.link()]))
+        [step], problems, _ = plan_arr("RADARR", guide(), arr_state(), TrashSettings(profiles=[self.link()]))
         assert problems == []
         change = step.change
         assert (change.key, change.kind, change.title) == ("radarr:profile_add:hd bluray + web (new)", "profile_add", "HD Bluray + WEB (new)")
@@ -362,12 +385,12 @@ class TestImport:
 
     def test_a_profile_the_arr_has_is_just_linked(self):
         link = TrashProfile("HD Bluray + WEB", "p-hd", settings=True, create=True)
-        assert plan_arr("RADARR", guide(), arr_state(), TrashSettings(profiles=[link])) == ([], [])
+        assert plan_arr("RADARR", guide(), arr_state(), TrashSettings(profiles=[link])) == ([], [], [])
 
     def test_a_quality_the_arr_lacks_is_a_problem(self):
         g = guide()
         g.profiles["p-hd"]["items"].append({"name": "Remux-2160p", "allowed": True})
-        steps, problems = plan_arr("RADARR", g, arr_state(), TrashSettings(profiles=[self.link()]))
+        steps, problems, _ = plan_arr("RADARR", g, arr_state(), TrashSettings(profiles=[self.link()]))
         assert steps == [] and problems == ["HD Bluray + WEB (new) can't be made: quality Remux-2160p isn't one the arr has"]
 
     def test_applying_adds_missing_formats_first(self):
@@ -576,6 +599,19 @@ class TestJob:
         run_trash_sync(config(**trash), both, lambda c: g, dict(reversed(list(approved.items()))), g.commit, apis={"radarr": fake})
         assert [s[0] for s in fake.sent] == ["add", "profile"]
         assert fake.sent[1][2]["DV HDR10"] == 500
+
+    def test_an_unsyncable_guide_format_warns_without_failing_the_run(self):
+        data = copy.deepcopy(GUIDE_DATA)
+        lq = data["radarr"]["formats"][1]
+        lq["specifications"].append({**lq["specifications"][0], "fields": {"value": "other"}})
+        g = Guides.from_data(GUIDES.commit, data)
+        fake = FakeArr(drifted())
+        result = JobResult("trash_sync")
+        run_trash_sync(config(formats=True, profiles=[TrashProfile("HD Bluray + WEB", "p-hd")]), result, lambda c: g, apis={"radarr": fake})
+        assert [p.key for p in result.plan] == ["radarr:profile:6"]
+        assert result.errors == [] and not result.failed
+        assert result.warnings == ["Radarr: LQ: the guides give it more than one condition named LQ, not synced"]
+        assert result.to_dict()["warnings"] == result.warnings
 
     def test_nothing_configured(self):
         result = JobResult("trash_sync")

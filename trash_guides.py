@@ -84,7 +84,7 @@ class Guides:
         for arr in ARRS:
             part = data.get(arr, {})
             arrs[arr] = ArrGuide(
-                formats={cf["trash_id"]: cf for cf in part.get("formats", [])},
+                formats={cf["trash_id"]: without_copies(cf) for cf in part.get("formats", [])},
                 profiles={p["trash_id"]: p for p in part.get("profiles", [])},
                 sizes={s["type"]: s for s in part.get("sizes", [])},
             )
@@ -269,8 +269,26 @@ def condition_text(spec: Mapping[str, Any]) -> str:
     return ("not " if spec.get("negate") else "") + text + (" (required)" if spec.get("required") else "")
 
 
+def without_copies(cf: dict[str, Any]) -> dict[str, Any]:
+    """a guide custom format without the conditions that are exact copies of an earlier
+    one (the guides once listed German Scene's RiLE twice): a copy matches nothing the
+    first doesn't, so the arr gets one"""
+    seen: set[str] = set()
+    specs = []
+    for spec in cf.get("specifications", []):
+        identity = json.dumps(
+            [spec.get("name"), spec.get("implementation"), bool(spec.get("negate")), bool(spec.get("required")), _fields(spec)],
+            sort_keys=True,
+        )
+        if identity not in seen:
+            seen.add(identity)
+            specs.append(spec)
+    return cf if len(specs) == len(cf.get("specifications", [])) else {**cf, "specifications": specs}
+
+
 def repeated_conditions(cf: Mapping[str, Any]) -> list[str]:
-    """condition names a custom format has more than once"""
+    """condition names a custom format has more than once (exact copies are already
+    dropped, without_copies())"""
     names = [s.get("name") for s in cf.get("specifications", [])]
     return sorted({str(n) for n in names if names.count(n) > 1})
 
@@ -732,25 +750,28 @@ def new_profile_body(state: ArrState, name: str, plan: ProfilePlan) -> dict[str,
     return profile_body(body, plan, state)
 
 
-def unsyncable(guide_cf: Mapping[str, Any], problems: list[str]) -> bool:
-    """a guide custom format that isn't synced, saying why in problems once: one with
-    two conditions of a name, which the review (by name) couldn't show both of"""
+def unsyncable(guide_cf: Mapping[str, Any], warnings: list[str]) -> bool:
+    """a guide custom format that isn't synced, saying why in warnings once: one with
+    two different conditions of a name, which the review (by name) couldn't show both
+    of. A warning, not an error: it's the guides' to fix, everything else syncs"""
     if not (repeated := repeated_conditions(guide_cf)):
         return False
-    problem = f"{guide_cf.get('name')}: the guides give it more than one condition named {', '.join(repeated)}, not synced"
-    if problem not in problems:
-        problems.append(problem)
+    warning = f"{guide_cf.get('name')}: the guides give it more than one condition named {', '.join(repeated)}, not synced"
+    if warning not in warnings:
+        warnings.append(warning)
     return True
 
 
 def plan_arr(
     service: str, guide: ArrGuide, state: ArrState, trash: TrashSettings
-) -> tuple[list[Step], list[str]]:
-    """every change the arr needs to be in line, and problems with the links (a profile
-    that's gone, an override for a format nobody has). Pure"""
+) -> tuple[list[Step], list[str], list[str]]:
+    """every change the arr needs to be in line, problems with the links (a profile
+    that's gone, an override for a format nobody has) and warnings (a guide format that
+    can't be synced, unsyncable()). Pure"""
     arr = service.lower()
     steps: list[Step] = []
     problems: list[str] = []
+    warnings: list[str] = []
     links: list[tuple[TrashProfile, dict[str, Any], ProfilePlan]] = []
     imports: list[tuple[TrashProfile, ProfilePlan]] = []
     for link in trash.profiles:
@@ -782,7 +803,7 @@ def plan_arr(
     if trash.formats:
         for arr_cf in state.formats:
             guide_cf = guide.format_named(arr_cf["name"])
-            if guide_cf is None or unsyncable(guide_cf, problems):
+            if guide_cf is None or unsyncable(guide_cf, warnings):
                 continue
             lines = spec_changes(arr_cf, guide_cf)
             if lines:
@@ -803,7 +824,7 @@ def plan_arr(
     scored_by: dict[str, list[str]] = {}
     for link, plan in [(link, plan) for link, _, plan in links] + imports:
         for name in plan.scores:
-            if state.format_named(name) is None and (cf := guide.format_named(name)) and not unsyncable(cf, problems):
+            if state.format_named(name) is None and (cf := guide.format_named(name)) and not unsyncable(cf, warnings):
                 missing.setdefault(cf["trash_id"], cf)
                 scored_by.setdefault(cf["trash_id"], []).append(link.profile)
     for trash_id, cf in sorted(missing.items(), key=lambda kv: kv[1]["name"].casefold()):
@@ -909,7 +930,7 @@ def plan_arr(
                     )
                 )
                 steps[-1].partial = _sizes_partial(steps[-1], changed)
-    return steps, problems
+    return steps, problems, warnings
 
 
 def _profile_partial(step: Step, profile_id: int, plan: ProfilePlan) -> Callable[[frozenset[str]], Step]:
@@ -971,10 +992,13 @@ def sync_arr(
     `parts` approves only some rows of a change ({key: change_parts() ids}), the others
     are left as they are and planned again next time"""
     state = api.state()
-    steps, problems = plan_arr(log_name, guide, state, arr.trash)
+    steps, problems, warnings = plan_arr(log_name, guide, state, arr.trash)
     for problem in problems:
         logger.warning("%s\t TRaSH: %s", log_name, problem)
         result.errors.append(f"{log_name.title()}: {problem}")
+    for warning in warnings:
+        logger.warning("%s\t TRaSH: %s", log_name, warning)
+        result.warnings.append(f"{log_name.title()}: {warning}")
     if approved is None:
         for step in steps:
             if auto and step.change.kind == "format_update":

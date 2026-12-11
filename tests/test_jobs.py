@@ -194,6 +194,15 @@ class TestJobRunner:
         assert get(engine, run_id).status == "failed"
         runner.stop()
 
+    def test_warnings_alone_dont_fail_a_run(self, engine):
+        runner = make_runner(engine, lambda job, s: JobResult(job, warnings=["Radarr: German Scene: not synced"]))
+        run_id = runner.submit("movers", True, "manual", None)
+        runner.wait_idle()
+        run = get(engine, run_id)
+        assert run.status == "succeeded"
+        assert run.result["warnings"] == ["Radarr: German Scene: not synced"]
+        runner.stop()
+
     def test_exception_is_failed_with_traceback_in_log(self, engine):
         def run_job(job, settings):
             raise RuntimeError("boom")

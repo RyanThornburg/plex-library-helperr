@@ -42,6 +42,12 @@
 </ul>
 <p class="muted">A service that couldn't be reached shows on <a href="/status">Status</a>; its address and key are under <a href="/settings/connections">Settings → Connections</a>.</p>
 {% endif %}
+{% if run.result.warnings %}
+<h2>Warnings</h2>
+<ul class="banner banner-warn errors-list">
+  {% for warning in run.result.warnings %}<li>{{ warning }}</li>{% endfor %}
+</ul>
+{% endif %}
 
 {% if removals %}
 <h2>{{ "Removed" if run.plan_run_id else "Planned removals" }}</h2>
